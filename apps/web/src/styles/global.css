@@ -1,0 +1,33 @@
+@import 'tailwindcss';
+@import './tokens.css';
+
+@theme inline {
+	--color-surface: var(--surface);
+	--color-surface-raised: var(--surface-raised);
+	--color-ink: var(--ink);
+	--color-ink-muted: var(--ink-muted);
+	--color-line: var(--line);
+	--color-navy: var(--navy);
+	--color-azure: var(--azure);
+	--color-action: var(--action);
+	--color-on-action: var(--on-action);
+	--color-action-soft: var(--action-soft);
+	--color-silver: var(--silver);
+	--color-risk-low: var(--risk-low);
+	--color-risk-medium: var(--risk-medium);
+	--color-risk-high: var(--risk-high);
+	--color-risk-high-soft: var(--risk-high-soft);
+}
+
+@layer base {
+	body {
+		background: var(--surface);
+		color: var(--ink);
+		font-family: var(--font-sans);
+	}
+
+	:focus-visible {
+		outline: 2px solid var(--focus);
+		outline-offset: 2px;
+	}
+}

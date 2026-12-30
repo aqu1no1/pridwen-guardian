@@ -1,0 +1,132 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag ou commit a publicar
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ inputs.ref }}
+
+  build:
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.push.outputs.tag }}
+      api_digest: ${{ steps.push.outputs.api_digest }}
+      web_digest: ${{ steps.push.outputs.web_digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Build images
+        id: image
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision=$(git rev-parse HEAD)
+          tag="$revision-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          for service in api web; do
+            podman build --format oci \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$revision" \
+              --tag "localhost/pridwen-$service:$tag" "apps/$service"
+          done
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+      - name: Smoke test images
+        env:
+          TAG: ${{ steps.image.outputs.tag }}
+        run: sh scripts/smoke-test-images.sh "localhost/pridwen-api:$TAG" "localhost/pridwen-web:$TAG"
+      - name: Push images to GHCR
+        id: push
+        shell: bash
+        env:
+          TAG: ${{ steps.image.outputs.tag }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          registry="ghcr.io/${GITHUB_REPOSITORY,,}"
+          printf '%s' "$REGISTRY_TOKEN" | podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for service in api web; do
+            podman push --digestfile digest.txt "localhost/pridwen-$service:$TAG" "docker://$registry/$service:$TAG"
+            printf '%s_digest=%s\n' "$service" "$(cat digest.txt)" >> "$GITHUB_OUTPUT"
+          done
+          printf 'tag=%s\n' "$TAG" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pull and switch version
+        shell: bash
+        env:
+          TAG: ${{ needs.build.outputs.tag }}
+          API_DIGEST: ${{ needs.build.outputs.api_digest }}
+          WEB_DIGEST: ${{ needs.build.outputs.web_digest }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APP_PORT: ${{ vars.APP_PORT || '3100' }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || 22 }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^[0-9a-f]{40}-[0-9]+-[0-9]+$ ]]
+          [[ "$API_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$WEB_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          if ! [[ "$APP_PORT" =~ ^[1-9][0-9]{3,4}$ ]] || (( APP_PORT < 1024 || APP_PORT > 65535 )); then
+            echo 'APP_PORT must be between 1024 and 65535' >&2
+            exit 1
+          fi
+          : "${DEPLOY_HOST:?missing DEPLOY_HOST}" "${DEPLOY_USER:?missing DEPLOY_USER}"
+          : "${DEPLOY_SSH_KEY:?missing DEPLOY_SSH_KEY}" "${DEPLOY_KNOWN_HOSTS:?missing DEPLOY_KNOWN_HOSTS}"
+
+          umask 077
+          mkdir transfer
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir" transfer' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+
+          printf '%s' "$REGISTRY_TOKEN" |
+            podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin --authfile transfer/auth.json
+          cp scripts/deploy-podman.sh transfer/
+          registry="ghcr.io/${GITHUB_REPOSITORY,,}"
+          remote="set -eu; umask 077; dir=\$(mktemp -d); trap 'rm -rf -- \"\$dir\"' EXIT;
+            tar -xzf - -C \"\$dir\";
+            sh \"\$dir/deploy-podman.sh\" '$registry/api:$TAG' '$API_DIGEST' '$registry/web:$TAG' '$WEB_DIGEST' '$APP_PORT' \"\$dir/auth.json\""
+          tar -czf - -C transfer auth.json deploy-podman.sh |
+            timeout 900 ssh -o BatchMode=yes -o StrictHostKeyChecking=yes \
+              -o "UserKnownHostsFile=$ssh_dir/known_hosts" -o IdentitiesOnly=yes \
+              -o ConnectTimeout=15 -o ServerAliveInterval=15 -i "$ssh_dir/key" -p "$DEPLOY_PORT" \
+              -- "$DEPLOY_USER@$DEPLOY_HOST" "$remote"

@@ -1,0 +1,65 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versão SemVer (ex.: v0.1.0)"
+        required: true
+        type: string
+      dry_run:
+        description: "Ensaio: confere a versão e as notas, sem criar tag nem release"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manual-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: release
+    if: inputs.dry_run || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check version and extract notes
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          python3 .github/scripts/release_notes.py --version "$RELEASE_VERSION" --output release-notes.md
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Require a green CI on this commit
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          conclusion=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f head_sha="$GITHUB_SHA" -f branch=main -f event=push \
+            --jq '.workflow_runs[0].conclusion // "missing or running"')
+          if [ "$conclusion" != success ]; then
+            echo "CI for $GITHUB_SHA is not green: $conclusion" >&2
+            exit 1
+          fi
+      - name: Publish tag and GitHub Release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_VERSION" >/dev/null 2>&1; then
+            echo "Tag already exists: $RELEASE_VERSION" >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_VERSION" --target "$GITHUB_SHA" \
+            --title "$RELEASE_VERSION" --notes-file release-notes.md

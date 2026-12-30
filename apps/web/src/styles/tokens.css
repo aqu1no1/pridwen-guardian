@@ -1,0 +1,109 @@
+/* Pridwen Guardian — gerado a partir de tokens.json */
+
+:root {
+	--surface: #f4f6fa;
+	--surface-raised: #ffffff;
+	--ink: #01102a;
+	--ink-muted: #4a5568;
+	--line: #d5dce6;
+	--navy: #021f48;
+	--azure: #0e8fe7;
+	--action: #0b6cc0;
+	--on-action: #ffffff;
+	--action-soft: #e2eefa;
+	--silver: #cfd3dc;
+	--risk-low: #3d7a9a;
+	--risk-medium: #c27c0e;
+	--risk-high: #a8261b;
+	--risk-high-soft: #f9e1de;
+	--focus: #0e8fe7;
+	--font-display: 'Montserrat', system-ui, sans-serif;
+	--font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+	--font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+	--space-1: 4px;
+	--space-2: 8px;
+	--space-3: 12px;
+	--space-4: 16px;
+	--space-6: 24px;
+	--space-8: 32px;
+	--radius-sm: 3px;
+	--radius-md: 6px;
+	--radius-lg: 10px;
+}
+
+[data-theme='dark'] {
+	--surface: #050e1f;
+	--surface-raised: #0b1a33;
+	--ink: #e8edf5;
+	--ink-muted: #9aa8bd;
+	--line: #1d2c47;
+	--navy: #021f48;
+	--azure: #1f9efc;
+	--action: #4db0ff;
+	--on-action: #01102a;
+	--action-soft: #10294a;
+	--silver: #8e97a8;
+	--risk-low: #7eb5cf;
+	--risk-medium: #e0a040;
+	--risk-high: #f07060;
+	--risk-high-soft: #3d1512;
+	--focus: #1f9efc;
+}
+
+.text-display {
+	font-family: var(--font-display);
+	font-size: 40px;
+	line-height: 44px;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+}
+
+.text-h1 {
+	font-family: var(--font-display);
+	font-size: 28px;
+	line-height: 34px;
+	font-weight: 700;
+}
+
+.text-h2 {
+	font-family: var(--font-display);
+	font-size: 19px;
+	line-height: 26px;
+	font-weight: 600;
+}
+
+.text-body {
+	font-family: var(--font-sans);
+	font-size: 15px;
+	line-height: 22px;
+	font-weight: 400;
+}
+
+.text-small {
+	font-family: var(--font-sans);
+	font-size: 13px;
+	line-height: 18px;
+	font-weight: 400;
+}
+
+.text-label {
+	font-family: var(--font-sans);
+	font-size: 12px;
+	line-height: 16px;
+	font-weight: 600;
+	letter-spacing: 0.06em;
+}
+
+.text-metric {
+	font-family: var(--font-mono);
+	font-size: 32px;
+	line-height: 36px;
+	font-weight: 500;
+}
+
+.text-data {
+	font-family: var(--font-mono);
+	font-size: 14px;
+	line-height: 20px;
+	font-weight: 400;
+}
